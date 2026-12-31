@@ -2,7 +2,7 @@
 
 Converts videos and GIFs to WebM in the browser with [ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm). Files are never uploaded.
 
-This is phase 1, a proof that multithreaded ffmpeg.wasm works on GitHub Pages. It only has the default settings: VP9, CRF 20, 1000K, no audio.
+It can trim, resize, change speed and frame rate, keep or drop audio, and aim for a maximum file size. Choose VP9 or VP8, by bitrate or by size. It also shows the equivalent command for native ffmpeg, which is much faster for long videos.
 
 ## Development
 
@@ -13,7 +13,7 @@ npm install
 npm run dev
 ```
 
-`npm test` runs the unit tests, and `npm run build` writes the static site to `dist/`.
+`npm test` runs the unit tests, `npm run check` checks types, and `npm run build` writes the static site to `dist/`.
 
 ## Deployment
 

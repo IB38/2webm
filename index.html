@@ -3,36 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Converts videos and GIFs to WebM in your browser, without uploading them." />
     <title>2webm</title>
     <link rel="icon" href="data:," />
   </head>
   <body>
-    <h1>2webm</h1>
-    <p>Converts a video or GIF to WebM in your browser. Files stay on your device.</p>
-    <p id="environment">Starting...</p>
-
-    <div class="controls">
-      <input id="file" type="file" accept="video/*,image/gif,.mkv" aria-label="Video or GIF" disabled />
-      <button id="convert" type="button" disabled>Convert</button>
-      <button id="cancel" type="button" hidden>Cancel</button>
-    </div>
-    <p id="status" role="status"></p>
-    <progress id="progress" max="1" value="0" aria-label="Conversion progress" hidden></progress>
-
-    <section id="result" hidden>
-      <video id="video" controls loop muted playsinline></video>
-      <p><a id="download">Download</a></p>
-    </section>
-
-    <details>
-      <summary>Log</summary>
-      <pre id="log"></pre>
-    </details>
-
-    <footer>
-      Uses <a href="https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.13.0">ffmpeg.wasm 0.13.0</a>
-      (GPL-2.0-or-later, <a href="./LICENSE.txt">licence</a>).
-    </footer>
+    <div id="app">Starting...</div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

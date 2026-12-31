@@ -14,6 +14,13 @@ export interface EngineCallbacks {
   onProgress: (fraction: number) => void;
 }
 
+/** Thrown by a running operation when cancel() is called while ffmpeg is loading */
+export class CancelledError extends Error {
+  constructor() {
+    super("Cancelled");
+  }
+}
+
 export class Engine {
   mode = "";
   #ffmpeg: FFmpeg | null = null;
@@ -27,7 +34,8 @@ export class Engine {
 
   /** Loads the multithreaded core if the page is isolated, otherwise the single-threaded one */
   async load(): Promise<void> {
-    if (this.#ffmpeg) return;
+    // Not loaded anymore if ffmpeg has crashed
+    if (this.#ffmpeg?.loaded) return;
 
     if (window.crossOriginIsolated) {
       const threads = Math.max(1, Math.min(navigator.hardwareConcurrency || 4, MAX_THREADS));
@@ -36,6 +44,7 @@ export class Engine {
         this.mode = `multithreaded, ${threads} threads`;
         return;
       } catch (error) {
+        if (error instanceof CancelledError) throw error;
         this.#callbacks.onLog(`Multithreaded build failed to load: ${error}`);
       }
     }
@@ -66,8 +75,9 @@ export class Engine {
         ...(threads ? { threads } : {}),
       });
     } catch (error) {
+      if (this.#ffmpeg !== ffmpeg) throw new CancelledError();
       ffmpeg.terminate();
-      if (this.#ffmpeg === ffmpeg) this.#ffmpeg = null;
+      this.#ffmpeg = null;
       throw error;
     }
   }
@@ -112,7 +122,7 @@ export class Engine {
   async #withInput<T>(file: File, action: (ffmpeg: FFmpeg, input: string) => Promise<T>): Promise<T> {
     await this.load();
     const ffmpeg = this.#ffmpeg;
-    if (!ffmpeg) throw new Error("Cancelled");
+    if (!ffmpeg) throw new CancelledError();
 
     const name = `input${file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? ""}`;
     await ffmpeg.createDir(INPUT_DIR);
@@ -128,7 +138,7 @@ export class Engine {
     }
   }
 
-  /** Stops the current conversion. The core is loaded again on the next one */
+  /** Stops the current operation, which then throws. The core is loaded again on the next one */
   cancel(): void {
     this.#ffmpeg?.terminate();
     this.#ffmpeg = null;

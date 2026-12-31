@@ -45,3 +45,10 @@ export function estimateSize(options: Options, info: VideoInfo): number | null {
   const audioBitrate = options.keepAudio && info.hasAudio ? AUDIO_BITRATE : 0;
   return ((getEncodingTarget(options, info).bitrate + audioBitrate) * duration) / 8;
 }
+
+/** Target for another attempt after a result was too large. previousTargetMB is what that attempt aimed for */
+export function reduceTarget(requestedMB: number, previousTargetMB: number, resultBytes: number): number {
+  const excess = resultBytes / (requestedMB * 1024 * 1024);
+  // A bit lower than necessary, because the encoder doesn't follow the bitrate exactly
+  return (previousTargetMB / excess) * 0.95;
+}
