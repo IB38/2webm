@@ -34,8 +34,8 @@
   const tooLarge = $derived(result.requestedMB !== null && result.blob.size > result.requestedMB * 1024 * 1024);
 </script>
 
-<section id="result" aria-labelledby="result-title">
-  <h2 id="result-title">Result</h2>
+<section id="result">
+  <h2>Result</h2>
   <div class="layout">
     <div class="media">
       {#if failed}

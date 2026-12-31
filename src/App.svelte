@@ -11,8 +11,10 @@
   import { formatSize } from "./format";
   import { formatBitrate, type Options } from "./options";
   import type { VideoInfo } from "./probe";
-  import { untrack } from "svelte";
+  import { loadForm, saveForm, serializeForm } from "./storage";
+  import { tick, untrack } from "svelte";
   import { formatTime } from "./time";
+  import { getWarnings } from "./warnings";
 
   /** Reason why only one thread can be used, or null */
   let { isolationProblem }: { isolationProblem: string | null } = $props();
@@ -20,7 +22,7 @@
   let file = $state.raw<File | null>(null);
   let info = $state.raw<VideoInfo | null>(null);
   let result = $state.raw<ConversionResult | null>(null);
-  let form = $state({ ...DEFAULT_FORM });
+  let form = $state(loadForm());
   let outputName = $state("");
   let phase = $state<"idle" | "reading" | "converting">("idle");
   let progress = $state(0);
@@ -29,6 +31,9 @@
   let notice = $state("");
   let log = $state("");
   let copied = $state(false);
+  let convertButton = $state<HTMLButtonElement>();
+  let cancelButton = $state<HTMLButtonElement>();
+  let resultPanel = $state<HTMLElement>();
 
   const engine = new Engine({
     onLog: (message) => (log += `${message}\n`),
@@ -49,8 +54,23 @@
       target: getEncodingTarget(parsed.options, info),
       size: estimateSize(parsed.options, info),
       command: formatCommand(args, /win/i.test(navigator.platform) ? "powershell" : "unix"),
+      warnings: getWarnings(parsed.options, info, file.size, isolationProblem === null),
     };
   });
+
+  const isDefault = $derived(!form.start && !form.end && serializeForm(form) === serializeForm(DEFAULT_FORM));
+  const percent = $derived(Math.floor(progress * 100));
+  // Unreliable in the beginning
+  const remaining = $derived(progress > 0.05 && elapsed > 2 ? (elapsed * (1 - progress)) / progress : null);
+  const readingMessage = $derived(
+    phase !== "reading" ? "" : engine.mode ? "Reading the file..." : "Loading ffmpeg, about 33 MB on the first visit...",
+  );
+  /** Read out by screen readers. Progress is only announced every 25%, to not talk all the time */
+  const announcement = $derived(
+    converting ? `Converting, ${Math.floor(percent / 25) * 25}%` : error || notice || readingMessage,
+  );
+
+  $effect(() => saveForm(form));
 
   // Messages about the previous conversion are outdated once a setting changes
   $effect(() => {
@@ -91,6 +111,9 @@
     error = notice = log = "";
     progress = elapsed = 0;
     phase = "converting";
+    const wakeLock = requestWakeLock();
+    // The clicked button disappears, which would lose the keyboard focus
+    tick().then(() => cancelButton?.focus());
 
     const start = performance.now();
     const timer = setInterval(() => (elapsed = (performance.now() - start) / 1000), 250);
@@ -101,11 +124,33 @@
       // The previous result stays until now, so that failing or cancelling doesn't lose it
       result = { blob, seconds, requestedMB, options };
       notice = `Done in ${seconds.toFixed(1)} s, ${formatSize(blob.size)}`;
+      phase = "idle";
+      await tick();
+      restoreFocus(resultPanel);
+      resultPanel?.scrollIntoView({ block: "nearest" });
     } catch (reason) {
-      if (current === operation) error = describe(reason);
+      if (current !== operation) return;
+      error = describe(reason);
+      phase = "idle";
+      await tick();
+      restoreFocus(convertButton);
     } finally {
       clearInterval(timer);
-      if (current === operation) phase = "idle";
+      wakeLock.then((lock) => lock?.release());
+    }
+  }
+
+  /** Moves the focus after the Cancel button is gone, unless the user has focused something else */
+  function restoreFocus(target: HTMLElement | undefined) {
+    if (!document.activeElement || document.activeElement === document.body) target?.focus({ preventScroll: true });
+  }
+
+  /** Keeps phones awake, because they pause the conversion when the screen turns off */
+  async function requestWakeLock(): Promise<WakeLockSentinel | null> {
+    try {
+      return await navigator.wakeLock.request("screen");
+    } catch {
+      return null;
     }
   }
 
@@ -128,15 +173,28 @@
     engine.cancel();
     phase = "idle";
     notice = "Cancelled";
+    tick().then(() => restoreFocus(convertButton));
   }
 
   async function copyCommand() {
     if (!plan) return;
-    await navigator.clipboard.writeText(plan.command);
+    try {
+      await navigator.clipboard.writeText(plan.command);
+    } catch {
+      notice = "The browser didn't allow copying. Select the command to copy it yourself.";
+      return;
+    }
     copied = true;
     setTimeout(() => (copied = false), 2000);
   }
+
+  function handleBeforeUnload(event: BeforeUnloadEvent) {
+    if (converting) event.preventDefault();
+  }
 </script>
+
+<svelte:head><title>{converting ? `${percent}% - 2webm` : "2webm"}</title></svelte:head>
+<svelte:window onbeforeunload={handleBeforeUnload} />
 
 <header>
   <h1>2webm</h1>
@@ -164,6 +222,9 @@
 
     <section class="panel">
       <Settings bind:form {info} problems={parsed.problems} disabled={converting} />
+      <button id="reset" type="button" disabled={converting || isDefault} onclick={() => (form = { ...DEFAULT_FORM })}>
+        Reset settings
+      </button>
     </section>
   </div>
 
@@ -174,24 +235,26 @@
         <input id="outputName" type="text" bind:value={outputName} placeholder="output.webm" autocomplete="off" spellcheck="false" />
       </div>
       {#if converting}
-        <button id="cancel" type="button" onclick={cancel}>Cancel</button>
+        <button id="cancel" type="button" bind:this={cancelButton} onclick={cancel}>Cancel</button>
       {:else}
-        <button id="convert" type="button" class="primary" disabled={!ready} onclick={start}>Convert</button>
+        <button id="convert" type="button" class="primary" bind:this={convertButton} disabled={!ready} onclick={start}>
+          Convert
+        </button>
       {/if}
     </div>
 
     {#if converting}
       <progress max="1" value={progress} aria-label="Conversion progress"></progress>
     {/if}
-    <p id="status" class={{ error }} role="status">
+    <p id="status" class={{ error }}>
       {#if converting}
-        {progress > 0 ? `${Math.floor(progress * 100)}%` : "Starting"}
+        {progress > 0 ? `${percent}%` : "Starting"}
       {:else if error}
         {error}
       {:else if notice}
         {notice}
       {:else if phase === "reading"}
-        {engine.mode ? "Reading the file..." : "Loading ffmpeg, about 33 MB on the first visit..."}
+        {readingMessage}
       {:else if !file}
         Choose a file to start.
       {:else if parsed.problems.length}
@@ -203,7 +266,16 @@
           : `, ${plan.target.fps} fps`}
       {/if}
     </p>
-    {#if converting}<p class="elapsed" aria-hidden="true">{formatTime(Math.floor(elapsed))} elapsed</p>{/if}
+    {#if converting}
+      <p class="elapsed">
+        {formatTime(Math.floor(elapsed))} elapsed{remaining === null ? "" : `, about ${formatTime(Math.ceil(remaining))} left`}
+      </p>
+    {:else if plan?.warnings.length}
+      <ul id="warnings">
+        {#each plan.warnings as warning (warning)}<li>{warning}</li>{/each}
+      </ul>
+    {/if}
+    <p class="visually-hidden" role="status">{announcement}</p>
 
     {#if plan}
       <details>
@@ -221,7 +293,7 @@
   </section>
 
   {#if result}
-    <div class="panel">
+    <div class="panel result" role="group" aria-label="Result" tabindex="-1" bind:this={resultPanel}>
       <Result {result} {fileName} disabled={phase !== "idle"} onretry={retry} />
     </div>
   {/if}
@@ -245,6 +317,9 @@
   .name label { display: block; margin-bottom: 0.25rem; font-size: 0.875rem; font-weight: 600; }
   .name input { width: 100%; }
   .row button { min-width: 8rem; }
+  #reset { margin-top: 1rem; }
+  .result { scroll-margin: 1rem; }
+  #warnings { display: grid; gap: 0.375rem; margin: 0.5rem 0 0; padding: 0.625rem 0.875rem 0.625rem 2rem; border-radius: var(--radius); background: var(--warning-soft); }
   progress { width: 100%; height: 0.625rem; margin-top: 1rem; accent-color: var(--accent); }
   #status { min-height: 1.5rem; margin: 0.75rem 0 0; }
   .error { color: var(--danger); }
@@ -253,5 +328,6 @@
   summary { width: fit-content; cursor: pointer; }
   pre { max-height: 16rem; margin: 0.5rem 0; padding: 0.75rem; border-radius: var(--radius); background: var(--code); overflow: auto; font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere; }
   footer { margin-top: 1.5rem; color: var(--muted); font-size: 0.875rem; }
+  @media (max-width: 30rem) { .row button { width: 100%; } }
   @media (min-width: 52rem) { .workspace { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); } }
 </style>

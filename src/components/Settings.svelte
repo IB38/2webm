@@ -98,4 +98,5 @@
   .strict { align-self: start; padding-top: 1.875rem; }
   .check input { flex: none; width: 1.125rem; height: 1.125rem; margin: 0; accent-color: var(--accent); }
   small { display: block; color: var(--muted); font-size: 0.8125rem; line-height: 1.2; }
+  @media (max-width: 20rem) { .pair { grid-template-columns: 1fr; } .strict { padding-top: 0; } }
 </style>

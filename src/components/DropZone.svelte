@@ -80,6 +80,7 @@
   .compact { flex: none; align-self: start; min-height: 0; padding: 0.4375rem 0.75rem; border: 1px solid var(--border); }
   label:hover, .dragging { border-color: var(--accent); background: var(--hover); }
   label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (pointer: coarse) { .compact { min-height: 2.75rem; } }
   .disabled { opacity: 0.55; pointer-events: none; }
   input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 </style>

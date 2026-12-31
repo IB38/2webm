@@ -31,5 +31,8 @@
   label:hover span { background: var(--hover); }
   input:checked + span { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
   input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
+  @media (pointer: coarse) { span { padding-block: 0.625rem; } }
+  /* High contrast mode removes background colors */
+  @media (forced-colors: active) { input:checked + span { background: Highlight; color: HighlightText; forced-color-adjust: none; } }
   fieldset:disabled label, :global(fieldset:disabled) label { cursor: default; }
 </style>
