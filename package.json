@@ -1,0 +1,23 @@
+{
+  "name": "2webm-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "license": "GPL-2.0-or-later",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "copy-cores": "node scripts/copy-cores.mjs",
+    "dev": "npm run copy-cores && vite",
+    "build": "npm run copy-cores && tsc && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@ffmpeg/core": "0.13.0",
+    "@ffmpeg/core-mt": "0.13.0",
+    "@ffmpeg/ffmpeg": "0.13.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

@@ -1,0 +1,7 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { max-width: 44rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+[hidden] { display: none !important; }
+.controls { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+progress, video { width: 100%; }
+#log { max-height: 16rem; overflow: auto; font-size: 0.75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+footer { margin-top: 2rem; font-size: 0.85rem; }
