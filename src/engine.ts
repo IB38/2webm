@@ -1,8 +1,12 @@
 import { FFmpeg, FFFSType } from "@ffmpeg/ffmpeg";
 import { buildArgs } from "./args";
+import { getOutputDuration, type Options } from "./options";
+import { parseProbe, type VideoInfo } from "./probe";
+import { validate } from "./validate";
 
 const INPUT_DIR = "/input";
 const OUTPUT_FILE = "output.webm";
+const PROBE_FILE = "probe.json";
 const MAX_THREADS = 8;
 
 export interface EngineCallbacks {
@@ -14,6 +18,8 @@ export class Engine {
   mode = "";
   #ffmpeg: FFmpeg | null = null;
   #callbacks: EngineCallbacks;
+  #outputDuration: number | null = null;
+  #progress = 0;
 
   constructor(callbacks: EngineCallbacks) {
     this.#callbacks = callbacks;
@@ -40,7 +46,15 @@ export class Engine {
   async #loadCore(core: string, threads?: number): Promise<void> {
     const ffmpeg = new FFmpeg();
     ffmpeg.on("log", ({ message }) => this.#callbacks.onLog(message));
-    ffmpeg.on("progress", ({ progress }) => this.#callbacks.onProgress(Math.min(Math.max(progress, 0), 1)));
+    // The reported progress is wrong when trimming or changing speed, so it's calculated from the output time
+    ffmpeg.on("progress", ({ time }) => {
+      if (this.#outputDuration === null) return;
+      const fraction = Math.min(time / 1_000_000 / this.#outputDuration, 1);
+      // The time can go backwards, because audio and video are at different positions
+      if (fraction <= this.#progress) return;
+      this.#progress = fraction;
+      this.#callbacks.onProgress(fraction);
+    });
 
     const baseUrl = new URL(`./ffmpeg/${core}/`, document.baseURI).href;
     // Set before loading, so that cancel() also works during the download
@@ -58,17 +72,30 @@ export class Engine {
     }
   }
 
-  async convert(file: File): Promise<Blob> {
-    await this.load();
-    const ffmpeg = this.#ffmpeg!;
-
-    // Mounted rather than copied, so that the input doesn't take up WebAssembly memory
-    const name = `input${file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? ""}`;
-    await ffmpeg.createDir(INPUT_DIR);
-    try {
-      await ffmpeg.mount(FFFSType.WORKERFS, { blobs: [{ name, data: file }] }, INPUT_DIR);
+  /** Reads video details with ffprobe */
+  async probe(file: File): Promise<VideoInfo> {
+    return this.#withInput(file, async (ffmpeg, input) => {
       try {
-        const args = buildArgs(`${INPUT_DIR}/${name}`, OUTPUT_FILE);
+        const exitCode = await ffmpeg.ffprobe([
+          "-v", "error", "-print_format", "json", "-show_format", "-show_streams", input, "-o", PROBE_FILE,
+        ]);
+        if (exitCode !== 0) throw new Error("ffmpeg can't read this file, see the log");
+        return parseProbe(JSON.parse((await ffmpeg.readFile(PROBE_FILE, "utf8")) as string));
+      } finally {
+        await ffmpeg.deleteFile(PROBE_FILE).catch(() => {});
+      }
+    });
+  }
+
+  async convert(file: File, options: Options, info: VideoInfo): Promise<Blob> {
+    const problems = validate(options, info);
+    if (problems.length) throw new Error(problems.map((problem) => problem.message).join(". "));
+
+    return this.#withInput(file, async (ffmpeg, input) => {
+      this.#outputDuration = getOutputDuration(options, info);
+      this.#progress = 0;
+      try {
+        const args = buildArgs(input, OUTPUT_FILE, options, info);
         this.#callbacks.onLog(`ffmpeg ${args.join(" ")}`);
         const exitCode = await ffmpeg.exec(args);
         if (exitCode !== 0) throw new Error(`ffmpeg failed with code ${exitCode}, see the log`);
@@ -77,6 +104,23 @@ export class Engine {
         return new Blob([data as Uint8Array<ArrayBuffer>], { type: "video/webm" });
       } finally {
         await ffmpeg.deleteFile(OUTPUT_FILE).catch(() => {});
+      }
+    });
+  }
+
+  /** Makes the file available to ffmpeg. It is mounted rather than copied, to not take up WebAssembly memory */
+  async #withInput<T>(file: File, action: (ffmpeg: FFmpeg, input: string) => Promise<T>): Promise<T> {
+    await this.load();
+    const ffmpeg = this.#ffmpeg;
+    if (!ffmpeg) throw new Error("Cancelled");
+
+    const name = `input${file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? ""}`;
+    await ffmpeg.createDir(INPUT_DIR);
+    try {
+      await ffmpeg.mount(FFFSType.WORKERFS, { blobs: [{ name, data: file }] }, INPUT_DIR);
+      try {
+        return await action(ffmpeg, `${INPUT_DIR}/${name}`);
+      } finally {
         await ffmpeg.unmount(INPUT_DIR).catch(() => {});
       }
     } finally {

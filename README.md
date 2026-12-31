@@ -13,13 +13,13 @@ npm install
 npm run dev
 ```
 
-`npm run build` writes the static site to `dist/`.
+`npm test` runs the unit tests, and `npm run build` writes the static site to `dist/`.
 
 ## Deployment
 
-1. Create a GitHub repository and push the `main` branch to it.
+1. Create a GitHub repository and push the `main` or `master` branch to it.
 2. In the repository, open Settings > Pages and set Source to **GitHub Actions**.
-3. Run the "Deploy to GitHub Pages" workflow, or push again. Later pushes to `main` deploy automatically.
+3. Run the "Deploy to GitHub Pages" workflow, or push again. Later pushes deploy automatically.
 
 The build uses relative paths, so any repository name works.
 

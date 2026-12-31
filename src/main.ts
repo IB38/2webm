@@ -1,6 +1,7 @@
 import "./style.css";
 import { Engine } from "./engine";
 import { ensureIsolation } from "./isolation";
+import { DEFAULT_OPTIONS } from "./options";
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const fileInput = get<HTMLInputElement>("file");
@@ -47,9 +48,10 @@ async function convert(): Promise<void> {
     await engine.load();
     if (cancelled) throw new Error("cancelled");
 
+    const info = await engine.probe(file);
     status.textContent = `Converting (${engine.mode})...`;
     const start = performance.now();
-    const output = await engine.convert(file);
+    const output = await engine.convert(file, DEFAULT_OPTIONS, info);
     const seconds = ((performance.now() - start) / 1000).toFixed(1);
 
     URL.revokeObjectURL(resultUrl);
